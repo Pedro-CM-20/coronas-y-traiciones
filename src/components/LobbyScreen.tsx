@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CASTLE_HEX_IDS,
@@ -8,6 +8,7 @@ import {
 } from '../engine';
 import { CANVAS, getKingdom } from '../theme/pastel';
 import { HexBoard } from './HexBoard';
+import { OnboardingModal, markTutorialSeen } from './OnboardingModal';
 
 export interface SeatConfig {
   name: string;
@@ -71,6 +72,7 @@ export function LobbyScreen({
   const botCount = 4 - humanCount;
   const namesValid = seats.every((s) => s.name.trim().length > 0);
   const canStart = humanCount >= 1 && namesValid;
+  const [showTutorial, setShowTutorial] = useState(false);
 
   const updateSeat = (index: number, patch: Partial<SeatConfig>) => {
     onChangeSeats(seats.map((s, i) => (i === index ? { ...s, ...patch } : s)));
@@ -106,6 +108,22 @@ export function LobbyScreen({
           Cuatro reinos pastel, un tablero y muchas traiciones bonitas. ¡Trama, saquea y gana la corona!
         </p>
       </motion.header>
+
+      {/* Quick onboarding */}
+      <motion.section
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.04 }}
+        className="mt-4"
+      >
+        <button
+          type="button"
+          onClick={() => setShowTutorial(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-b-4 border-[#B08CE8] bg-[#E5D4FF] px-4 py-3 font-display text-[16px] font-semibold text-[#5B3E8F] shadow-[0_6px_14px_rgba(147,112,212,0.2)] transition active:translate-y-[2px] active:border-b-2"
+        >
+          <span aria-hidden="true">📖</span> Cómo jugar (30s)
+        </button>
+      </motion.section>
 
       {savedSummary && onContinue && (
         <motion.section
@@ -262,6 +280,15 @@ export function LobbyScreen({
           Partida local guardada en este dispositivo · Sin instalar nada
         </p>
       </div>
+
+      {showTutorial && (
+        <OnboardingModal
+          onClose={() => {
+            markTutorialSeen();
+            setShowTutorial(false);
+          }}
+        />
+      )}
     </div>
   );
 }

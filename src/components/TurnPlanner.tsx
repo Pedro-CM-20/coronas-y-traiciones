@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type {
   BoardOrder,
@@ -25,6 +25,7 @@ import {
   getKingdom,
 } from '../theme/pastel';
 import { HexBoard } from './HexBoard';
+import { OnboardingModal } from './OnboardingModal';
 
 export interface TurnPlannerProps {
   state: GameState;
@@ -172,6 +173,59 @@ function hexName(state: GameState, id: HexId): string {
   return `${TERRAIN_STYLES[cell.terrain].shortEs} (${cell.r},${cell.c})`;
 }
 
+const ORDER_SUBTITLES: Record<OrderType, string> = {
+  march: 'Conquista',
+  fortify: '+2 Def',
+  raid: 'Roba 👑',
+  ambush: 'Trampa',
+};
+
+const TERRAIN_EMOJI: Record<string, string> = {
+  castle: '🏰',
+  shrine: '💎',
+  watchtower: '🗼',
+  mine: '⛏️',
+  plains: '🌾',
+  mountain: '⛰️',
+};
+
+const TERRAIN_EFFECT_ES: Record<string, string> = {
+  castle: 'No se puede capturar: solo se saquea.',
+  shrine: '+1 👑 por ronda para su dueño (si no está profanado).',
+  watchtower: '+1 defensa extra para su dueño.',
+  mine: '+1 carta extra al final de la ronda.',
+  plains: 'Tierra abierta: se puede reclamar y capturar.',
+  mountain: 'Imposible de atravesar o reclamar.',
+};
+
+interface HexInspection {
+  emoji: string;
+  title: string;
+  ownerLine: string;
+  defenseLine: string;
+  effectLine: string;
+}
+
+function inspectHexInfo(state: GameState, id: HexId): HexInspection | null {
+  const cell = state.hexes[id];
+  if (!cell) return null;
+  const style = TERRAIN_STYLES[cell.terrain];
+  const ownerId = cell.terrain === 'castle' ? (cell.castleOwnerId ?? cell.ownerId) : cell.ownerId;
+  const owner = ownerId ? state.players.find((p) => p.id === ownerId) : undefined;
+  let defenseLine: string;
+  if (cell.terrain === 'castle') defenseLine = '🔒 No se puede capturar.';
+  else if (ownerId === null) defenseLine = 'Sin defensa: hex neutral.';
+  else if (cell.terrain === 'watchtower') defenseLine = '🛡️ Defensa 2 (base del terreno).';
+  else defenseLine = '🛡️ Defensa 1 (base). Fortificar la suma +2.';
+  return {
+    emoji: TERRAIN_EMOJI[cell.terrain] ?? '✨',
+    title: style.labelEs,
+    ownerLine: owner ? `De ${owner.name} ${getKingdom(owner.seat).crestEmoji}` : 'Neutral (sin dueño)',
+    defenseLine,
+    effectLine: TERRAIN_EFFECT_ES[cell.terrain] ?? '',
+  };
+}
+
 function cardNoTargetsHint(targetType: string): string {
   switch (targetType) {
     case 'ownMarchHex':
@@ -202,6 +256,10 @@ export function TurnPlanner({
   const [showRules, setShowRules] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showSpy, setShowSpy] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [inspectHex, setInspectHex] = useState<HexId | null>(null);
+  const [cardsOpen, setCardsOpen] = useState<boolean | null>(null);
+  const autoArmedRef = useRef(false);
 
   const leaderId = useMemo(() => getLeaderId(state), [state]);
   const def = selectedCard ? CARD_REGISTRY[selectedCard] : null;
@@ -260,6 +318,32 @@ export function TurnPlanner({
     );
   }, [selectedCard, needsHex, orders, state, playerId]);
 
+  // Auto-arm "Avanzar" once per turn so adjacent hexes glow and are tappable.
+  useEffect(() => {
+    if (orders.length === 0 && armedOrder === null && !autoArmedRef.current) {
+      autoArmedRef.current = true;
+      setArmedOrder('march');
+    }
+  }, [orders, armedOrder]);
+
+  const orderAvailability = useMemo(() => {
+    const counts: Record<OrderType, number> = { march: 0, fortify: 0, raid: 0, ambush: 0 };
+    if (orders.length >= MAX_ORDERS) return counts;
+    for (const type of ORDER_BUTTON_ORDER) {
+      for (const id of ALL_HEX_IDS) {
+        if (
+          validateSubmission(state, playerId, {
+            orders: [...orders, { type, targetHex: id }],
+            card: null,
+          }).valid
+        ) {
+          counts[type] += 1;
+        }
+      }
+    }
+    return counts;
+  }, [orders, state, playerId]);
+
   if (!player) return null;
 
   const kingdom = getKingdom(player.seat);
@@ -301,11 +385,16 @@ export function TurnPlanner({
         }).valid;
         if (!stillValid) setCardTargetHex(null);
       }
+      setInspectHex(null);
       return;
     }
     if (!armedOrder && selectedCard && needsHex && validCardTargets.includes(hexId)) {
       setCardTargetHex(hexId);
+      setInspectHex(null);
+      return;
     }
+    // Tap-to-inspect: any other hex shows its info pill.
+    setInspectHex(hexId);
   };
 
   const removeOrder = (index: number) => {
@@ -368,6 +457,32 @@ export function TurnPlanner({
         ? { backgroundColor: '#FFE6EA', borderColor: '#E88CA5', color: '#8F3D56' }
         : { backgroundColor: '#F7F1EA', borderColor: '#EADFD3', color: '#6F6276' };
 
+  // Live step-by-step coach line shown right above the board.
+  let coachText: string;
+  if (armedOrder && orders.length === 0) {
+    const st = ORDER_STYLES[armedOrder];
+    coachText =
+      validOrderTargets.length > 0
+        ? `👆 ${st.emoji} ${st.labelEs} listo: toca un hex que brilla en el mapa.`
+        : `💡 ${st.labelEs} no tiene hex válidos ahora. Prueba con otra orden.`;
+  } else if (selectedCard && def && needsHex && !cardTargetHex) {
+    coachText =
+      validCardTargets.length > 0
+        ? `👉 Toca un hex brillante para lanzar ${def.nameEs}.`
+        : `💡 Esta carta no tiene objetivos ahora. Elige otra carta o una orden.`;
+  } else if (selectedCard && def && needsRival && !cardTargetPlayerId) {
+    coachText = `👉 Elige un rival para tu carta ${def.nameEs}.`;
+  } else if (orders.length === 1) {
+    coachText = '👏 ¡1 orden lista! Toca otro hex para tu 2.ª orden (o confirma ya).';
+  } else if (orders.length >= MAX_ORDERS) {
+    coachText = '✅ ¡2 órdenes listas! Pulsa "Confirmar Órdenes" para resolver la ronda.';
+  } else {
+    coachText = '👆 Elige una orden arriba y luego toca un hex en el mapa.';
+  }
+
+  // Cards start collapsed on Round 1, open from Round 2 on or once a card is picked.
+  const cardsExpanded = selectedCard !== null || (cardsOpen ?? state.round > 1);
+
   return (
     <div
       className="relative mx-auto flex min-h-dvh w-full max-w-[430px] flex-col overflow-x-hidden"
@@ -390,8 +505,8 @@ export function TurnPlanner({
           </span>
           <button
             type="button"
-            onClick={() => setShowRules(true)}
-            aria-label="¿Cómo jugar?"
+            onClick={() => setShowTutorial(true)}
+            aria-label="¿Cómo jugar? (guía rápida)"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-b-[3px] border-[#EADFD3] bg-[#FFFDF9] text-[14px] font-extrabold text-[#6F6276] transition active:translate-y-[1px] active:border-b-2"
           >
             ?
@@ -510,6 +625,15 @@ export function TurnPlanner({
           </div>
         )}
 
+        <div
+          className="mx-auto mb-1.5 flex w-full max-w-[372px] items-center gap-2 rounded-2xl border-2 border-b-4 border-[#EADFD3] bg-[#FFFDF9] px-3 py-1.5 text-[12px] font-extrabold leading-snug text-[#6F6276]"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="shrink-0 text-[13px] leading-none" aria-hidden="true">🧭</span>
+          <span>{coachText}</span>
+        </div>
+
         <div className="mx-auto w-full max-w-[372px]">
           <HexBoard
             hexes={state.hexes}
@@ -521,6 +645,32 @@ export function TurnPlanner({
             orders={orders}
           />
         </div>
+
+        {inspectHex && (() => {
+          const info = inspectHexInfo(state, inspectHex);
+          if (!info) return null;
+          return (
+            <div className="mx-auto mt-1.5 flex w-full max-w-[372px] items-start gap-2 rounded-2xl border-2 border-[#E3D5F7] bg-[#F7F2FF] px-3 py-2">
+              <span className="text-[20px] leading-none" aria-hidden="true">{info.emoji}</span>
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-[13px] font-semibold text-[#5B3E8F]">
+                  {info.title} · <span className="font-sans text-[11.5px] font-bold">{info.ownerLine}</span>
+                </p>
+                <p className="mt-0.5 text-[11.5px] font-semibold leading-snug text-[#6F6276]">
+                  {info.defenseLine} {info.effectLine}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectHex(null)}
+                aria-label="Cerrar información del hex"
+                className="mt-0.5 shrink-0 rounded-full border-2 border-[#E3D5F7] bg-white px-2 py-0.5 text-[11px] font-extrabold text-[#8B7C92] transition active:translate-y-[1px]"
+              >
+                ✕
+              </button>
+            </div>
+          );
+        })()}
       </main>
 
       {/* Bottom one-thumb tray */}
@@ -577,11 +727,12 @@ export function TurnPlanner({
             const st = ORDER_STYLES[type];
             const armed = armedOrder === type;
             const full = orders.length >= MAX_ORDERS;
+            const hasTargets = orderAvailability[type] > 0;
             return (
               <button
                 key={type}
                 type="button"
-                disabled={full && !armed}
+                disabled={(full || !hasTargets) && !armed}
                 aria-pressed={armed}
                 onClick={() => handleOrderButton(type)}
                 className="flex flex-col items-center justify-center gap-0.5 rounded-2xl border-2 border-b-4 px-1 py-2 transition active:translate-y-[2px] active:border-b-2 disabled:cursor-not-allowed disabled:opacity-40"
@@ -596,21 +747,39 @@ export function TurnPlanner({
                 <span className="font-display text-[12.5px] font-semibold leading-none">
                   {st.labelEs}
                 </span>
+                <span className="text-[9.5px] font-extrabold leading-none opacity-75">
+                  {hasTargets ? ORDER_SUBTITLES[type] : 'Sin objetivo'}
+                </span>
               </button>
             );
           })}
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between px-0.5">
-          <h3 className="font-display text-[12.5px] font-semibold text-[#43394A]">
-            Cartas de Intriga{' '}
-            <span className="font-sans text-[11px] font-bold text-[#A99BAF]">
+        <button
+          type="button"
+          onClick={() => setCardsOpen(!cardsExpanded)}
+          aria-expanded={cardsExpanded}
+          className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-2xl border-2 border-[#E3D5F7] bg-[#F3ECFF] px-3 py-1.5 text-left transition active:translate-y-[1px]"
+        >
+          <span className="font-display text-[12.5px] font-semibold text-[#5B3E8F]">
+            🃏 Cartas de Intriga (opcional){' '}
+            <span className="font-sans text-[11px] font-bold text-[#8B7C92]">
               ({player.hand.length})
             </span>
-          </h3>
-          <span className="text-[10.5px] font-bold text-[#A99BAF]">Toca para elegir · máx. 1</span>
-        </div>
-        <div className="-mx-3 mt-1 flex gap-2 overflow-x-auto px-3 pb-1.5 pt-1.5">
+          </span>
+          <span className="shrink-0 text-[11px] font-extrabold text-[#8B7C92]">
+            {cardsExpanded ? 'Ocultar ▲' : 'Ver cartas ▼'}
+          </span>
+        </button>
+        <AnimatePresence initial={false}>
+          {cardsExpanded && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="-mx-3 mt-1 flex gap-2 overflow-x-auto px-3 pb-1.5 pt-1.5">
           {player.hand.length === 0 && (
             <div className="flex h-[88px] w-full items-center justify-center rounded-2xl border-2 border-dashed border-[#DCCFC4] text-[12px] font-bold text-[#A99BAF]">
               No tienes cartas este turno
@@ -662,7 +831,10 @@ export function TurnPlanner({
               </button>
             );
           })}
-        </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {selectedCard && needsRival && (
           <div className="mb-2">
@@ -727,6 +899,8 @@ export function TurnPlanner({
           Confirmar Órdenes
         </button>
       </section>
+
+      {showTutorial && <OnboardingModal onClose={() => setShowTutorial(false)} />}
 
       {showRules && (
         <Sheet title="¿Cómo jugar?" onClose={() => setShowRules(false)}>

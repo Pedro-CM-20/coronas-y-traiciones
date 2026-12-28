@@ -15,6 +15,7 @@ import {
 } from './components/LobbyScreen';
 import { TurnPlanner } from './components/TurnPlanner';
 import { ReplayView, type ReplayData } from './components/ReplayView';
+import { OnboardingModal, hasSeenTutorial, markTutorialSeen } from './components/OnboardingModal';
 
 const STORAGE_KEY = 'coronas_y_traiciones_v1';
 
@@ -146,6 +147,7 @@ export default function App() {
     Record<string, TurnSubmission>
   >({});
   const [replayData, setReplayData] = useState<ReplayData | null>(null);
+  const [showTutorial, setShowTutorial] = useState(false);
 
   // Persist the active match (and configured seats) under the v1 key.
   useEffect(() => {
@@ -236,6 +238,8 @@ export default function App() {
     setReplayData(null);
     setSaved({ state, seats: copySeats(cfg) });
     beginRound(state, cfg);
+    // First-ever match: pop the 30-second visual tutorial once.
+    if (!hasSeenTutorial()) setShowTutorial(true);
   }
 
   function continueGame() {
@@ -324,13 +328,23 @@ export default function App() {
 
   if (screen === 'planning' && game && currentPlayer) {
     return (
-      <TurnPlanner
-        key={`${game.seed}-${game.round}-${currentPlayer.id}`}
-        state={game}
-        playerId={currentPlayer.id}
-        onSubmit={handleHumanSubmit}
-        onExitToLobby={exitToLobby}
-      />
+      <>
+        <TurnPlanner
+          key={`${game.seed}-${game.round}-${currentPlayer.id}`}
+          state={game}
+          playerId={currentPlayer.id}
+          onSubmit={handleHumanSubmit}
+          onExitToLobby={exitToLobby}
+        />
+        {showTutorial && (
+          <OnboardingModal
+            onClose={() => {
+              markTutorialSeen();
+              setShowTutorial(false);
+            }}
+          />
+        )}
+      </>
     );
   }
 
