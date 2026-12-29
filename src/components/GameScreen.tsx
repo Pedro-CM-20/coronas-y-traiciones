@@ -7,6 +7,7 @@ import {
   Check,
   Crown,
   FastForward,
+  HelpCircle,
   Home,
   Lock,
   Pause,
@@ -29,6 +30,7 @@ import {
   TOKEN_THEMES,
 } from '../theme/tabletop';
 import { TokenIcon, WoodCornerRivet, WoodGrainOverlay } from './DioramaArt';
+import { hasSeenRules, RulesModal } from './RulesModal';
 import { TabletopBoard } from './TabletopBoard';
 
 export interface ActiveRevealData {
@@ -64,6 +66,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [revealIndex, setRevealIndex] = React.useState<number>(0);
   const [isPlaying, setIsPlaying] = React.useState<boolean>(true);
   const [copied, setCopied] = React.useState<boolean>(false);
+  const [showRules, setShowRules] = React.useState<boolean>(() => !hasSeenRules());
 
   const activePlayer =
     gameState.players.find((p) => p.id === activePlayerId) ?? gameState.players[0];
@@ -174,14 +177,24 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenMenu}
-          className="inline-flex items-center gap-1 rounded-full border-2 border-[#4A3B4C] border-b-[3px] bg-[#FAF4EA] px-2.5 py-1 text-[11px] font-extrabold text-[#4A3B4C] active:translate-y-[1px]"
-        >
-          <Home className="h-3.5 w-3.5" />
-          <span>Menú</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowRules(true)}
+            className="inline-flex items-center gap-1 rounded-full border-2 border-[#4A3B4C] border-b-[3px] border-b-[#9E88C7] bg-[#F1E6FF] px-2.5 py-1 text-[11px] font-extrabold text-[#5B3E8F] active:translate-y-[1px]"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+            <span>Reglas</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            className="inline-flex items-center gap-1 rounded-full border-2 border-[#4A3B4C] border-b-[3px] bg-[#FAF4EA] px-2.5 py-1 text-[11px] font-extrabold text-[#4A3B4C] active:translate-y-[1px]"
+          >
+            <Home className="h-3.5 w-3.5" />
+            <span>Menú</span>
+          </button>
+        </div>
       </div>
 
       {/* 4 Pastel Kingdom Scoreboard Pills (with visible cooldownToken!) */}
@@ -585,6 +598,8 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           )}
         </AnimatePresence>
       </div>
+
+      <RulesModal open={showRules} onClose={() => setShowRules(false)} />
     </div>
   );
 };

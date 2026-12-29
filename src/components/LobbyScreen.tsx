@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Bot, Play, Sparkles, User } from 'lucide-react';
+import { BookOpen, Bot, Play, Sparkles, User } from 'lucide-react';
 import { TOKEN_ORDER } from '../engine/game';
 import {
   getKingdomPalette,
@@ -8,6 +8,7 @@ import {
   TOKEN_THEMES,
 } from '../theme/tabletop';
 import { TokenIcon, WoodCornerRivet, WoodGrainOverlay } from './DioramaArt';
+import { RulesModal } from './RulesModal';
 
 export interface PlayerSetup {
   id: string;
@@ -30,6 +31,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onContinueGame,
 }) => {
   const [players, setPlayers] = React.useState<PlayerSetup[]>(initialPlayers);
+  const [showRules, setShowRules] = React.useState<boolean>(false);
 
   const humanCount = players.filter((p) => !p.isBot).length;
   const canStart = humanCount >= 1;
@@ -199,7 +201,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span className="font-extrabold text-[#4A3B4C]" style={{ minWidth: 52 }}>
                       {t.nameEs}
                     </span>
-                    <span className="truncate font-semibold text-[#6F5E72]">{t.shortRuleEs}</span>
+                    <span className="font-semibold text-[#6F5E72]">{t.shortRuleEs}</span>
                   </div>
                 );
               })}
@@ -210,6 +212,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
       {/* Primary CTAs */}
       <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => setShowRules(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#4A3B4C] border-b-[4px] border-b-[#9E88C7] bg-[#F1E6FF] px-4 py-2 text-xs font-extrabold text-[#5B3E8F] transition-transform active:translate-y-[1px]"
+        >
+          <BookOpen className="h-4 w-4" />
+          <span>¿Cómo se juega? (10 seg)</span>
+        </button>
+
         <motion.button
           type="button"
           whileTap={{ scale: 0.98 }}
@@ -231,6 +242,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </button>
         )}
       </div>
+
+      <RulesModal open={showRules} onClose={() => setShowRules(false)} />
     </div>
   );
 };
