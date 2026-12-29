@@ -1,84 +1,100 @@
-# Gameplay Specification — *¡Botín y Traición!* (v2)
+# Gameplay Specification — *Isla de Conquista* (Catan × Risk, v3)
 
-> Ultra-clean, 10-second-to-learn 4-player async simultaneous-prediction tabletop game.  
-> **Core hook:** Predict where your 3 friends will get greedy — steal alone, counter with Guard, blow them up with Bomb, or slip past with Spy.
-
----
-
-## 1. Match Setup & Victory
-
-- **Players:** 4 seats (`seat 0..3`), each with a pastel kingdom crest & color.
-- **Starting State (Round 1):** `3` Monedas (`coins: 3`) each (so Round 1 Bombs and King ambushes immediately have stakes!), `0` Gems (`gems: 0`), all `5` Tokens available (`cooldownToken: null`).
-- **Match Length:** **6 Rounds** (or early win if anyone reaches **25 Monedas** at round end).
-- **Victory & Tie-Breakers:**
-  1. Highest **Monedas (`coins`)**.
-  2. Most **Gemas (`gems`)**.
-  3. Sudden-death extra round if still tied.
+> **Genre:** Catan resource dice + Risk troop conquest & dice battles on a 19-hex pastel diorama island.  
+> **Players:** 4 players (Human + Bot mix or 4-player Pass-and-Play), turn-by-turn.  
+> **UI Language:** Spanish (`es`).
 
 ---
 
-## 2. The 4 Tabletop Locations (Visible Loot Every Round)
+## 1. Objective & Victory (10 PV)
 
-Each round, deterministic seeded loot spawns on 4 distinct diorama locations on the island mat:
-1. **`boveda` — La Bóveda** (*High risk / high reward*): `5–8` Monedas.
-2. **`muelle` — El Muelle** (*Gems & steady coins*): `3–5` Monedas + `1` Gema (`+3` Monedas value + tie-breaker).
-3. **`taberna` — La Taberna** (*Medium bait*): `4–6` Monedas (chance of bonus `+2` Monedas chest).
-4. **`faro` — El Faro** (*Sneaky safe spot*): `2–4` Monedas.
-
-- **Rollover (*¡Botín Acumulado!*):** Whenever a location's loot is NOT claimed (empty spot, clash bounce, or Bomb explosion), **`+2` Monedas** rolls over onto that location next round (shown with a glowing `+2 Acum.` badge!).
+First player to reach **10 Puntos de Victoria (⭐ PV)** on their turn (or immediately upon gaining the 10th PV) wins!
+- **+1 PV** per owned hex on the island.
+- **+1 PV extra** per owned **Castillo 🏰** (so a Castle hex is worth `2 PV` total).
+- **+2 PV** for **Ejército Más Grande ⚔️** (strictly most total troops on the island, minimum `8` troops).
 
 ---
 
-## 3. Turn Input (2 Taps: 1 Location + 1 Token)
+## 2. The 19-Hex Catan Island (`3-4-5-4-3`)
 
-Each round, every player secretly picks:
-1. **1 Location** (`boveda | muelle | taberna | faro`).
-2. **1 Token** from their 5 wooden tokens (excluding their `cooldownToken` from last round!).
-
-### The 5 Wooden Tokens
-| Token | ID | Emoji | 1-Line Rule (ES) |
-|---|---|---|---|
-| **Ladrón** | `ladron` | 🦊 | Solo se lleva TODO. Dos Ladrones se bloquean. |
-| **Guardia** | `guardia` | 🛡️ | Vence a Ladrones y desactiva Bombas (`+2 🪙`). Dos Guardias se bloquean. |
-| **Bomba** | `bomba` | 💣 | Explota a Ladrones, Espías y Reyes (`-3 🪙` c/u, tú ganas `+2 🪙` por víctima). |
-| **Espía** | `espia` | 🦉 | En líos o ante Guardia, roba la mitad del botín sin pelear. Muere con Bomba. |
-| **Rey** | `rey` | 👑 | Solo gana **+2 🪙 extra**. Si alguien más viene, ¡todos le roban `2 🪙`! |
-
-- **1-Round Cooldown:** After each round, the token you just played enters `cooldownToken` for the next round (visible to all 4 players so they can read your remaining options!).
-
----
-
-## 4. Deterministic Location-by-Location Resolution
-
-Locations resolve in fixed order: **`boveda` → `muelle` → `taberna` → `faro`**.  
-Each location emits structured `LocationResolution` data + Spanish `narrativeEs` for the animated tabletop reveal:
-
-1. **0 players here:** Loot unclaimed → `+2 🪙` rollover next round.
-2. **1 player alone:**
-   - `bomba`: Fizzles (`0 🪙`), loot unclaimed → `+2 🪙` rollover.
-   - `rey`: Claims full location `coins` + `gems` (each gem immediately awards `+3 🪙` + `1` gem count) **+ `2 🪙` VIP bonus**.
-   - `ladron` / `guardia` / `espia`: Claims full location `coins` + `gems`.
-3. **2+ players here (Clash):**
-   - **Step A — Bombs & Guards:**
-     - If `guardias.length > 0` and `bombas.length > 0`: Guards **defuse** all Bombs! Each Guardia gains `+2 🪙`; all Bombs are eliminated from the location.
-     - Else if `bombas.length > 0` and `guardias.length === 0`: **¡BOOM!** Every `ladron`, `espia`, and `rey` here is blasted: each victim loses `min(3, victim.coins)` Monedas, and each `bomba` gains `+2 🪙` per victim. Location loot is unclaimed → `+2 🪙` rollover. Stop resolving this location.
-   - **Step B — King Ambush (no explosion):**
-     - If any `rey` shares the location with at least 1 other non-`bomba` player: each `rey` loses `min(2, rey.coins)` Monedas and is knocked out of claiming loot; each other non-`bomba` player gains `+2 🪙` per ambushed `rey`.
-   - **Step C — Claiming Loot (no explosion):**
-     - Let `totalCoins = location.coins + location.rolloverCoins` and `gems = location.gems`.
-     - If `espias.length > 0` and (total non-bomba players here ≥ 2):
-       - Spies slip in and skim `spyPool = Math.ceil(totalCoins / 2)`, split `Math.floor(spyPool / espias.length)` (min 1) to each Spy. Remaining loot is `remCoins = Math.max(0, totalCoins - spyPool)`.
-     - Remaining fighters (`guardias` vs `ladrones`):
-       - If `guardias.length === 1`: that Guardia takes `remCoins` + `gems`.
-       - Else if `guardias.length >= 2`: Guardias clash and block each other (`remCoins` unclaimed → `+2 🪙` rollover).
-       - Else if `ladrones.length === 1`: that Ladrón takes `remCoins` + `gems`.
-       - Else if `ladrones.length >= 2`: Ladrones clash and block each other (`remCoins` unclaimed → `+2 🪙` rollover).
-       - Else (only Spies were here): if `espias.length === 1` they take all; if `espias.length >= 2` they already split `spyPool` and the rest rolls over.
+Classic hexagonal island floating in pastel sea:
+```text
+Row 0 (3):       [0,0]   [0,1]   [0,2]
+Row 1 (4):     [1,0]  [1,1]  [1,2]  [1,3]
+Row 2 (5):   [2,0] [2,1] [2,2]🏜 [2,3] [2,4]
+Row 3 (4):     [3,0]  [3,1]  [3,2]  [3,3]
+Row 4 (3):       [4,0]   [4,1]   [4,2]
+```
+- **Center `(2,2)`:** **Desierto 🏜️** — no number token, starts with **El Ladrón 🥷** on it.
+- **18 Resource Hexes** (shuffled deterministically from `seed`):
+  - `6` **Bosque** → produces **Madera 🪵** (`wood`)
+  - `6` **Campo** → produces **Trigo 🌾** (`wheat`)
+  - `6` **Montaña** → produces **Hierro ⛏️** (`ore`)
+- **18 Number Tokens:** `[2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12]` assigned deterministically (ensuring no two `6`/`8` are adjacent if possible, or balanced across quadrants).
+- **Starting Positions (4 Players, Fair Balanced Outer Ring):**
+  - Seat 0: `(0,0)` & `(3,0)` — 2 hexes, `2` troops each.
+  - Seat 1: `(0,2)` & `(1,3)` — 2 hexes, `2` troops each.
+  - Seat 2: `(4,2)` & `(3,3)` — 2 hexes, `2` troops each.
+  - Seat 3: `(4,0)` & `(1,0)` — 2 hexes, `2` troops each.
+  - Every player starts with `wood: 1, wheat: 1, ore: 1` (so you can immediately recruit on Turn 1!).
+  - Neutral resource hexes start with `0` owner and `0` troops (easy early expansion!).
 
 ---
 
-## 5. Pure Engine Contract (`src/engine/`)
-- `createInitialState(seed: number, players: PlayerInit[]): GameState`
-- `validateSubmission(state: GameState, playerId: string, sub: TurnSubmission): ValidationResult`
-- `resolveRound(state: GameState, submissions: Record<string, TurnSubmission>): RoundResult`
-- `chooseBotSubmission(state: GameState, playerId: string): TurnSubmission`
+## 3. Turn Structure (Catan → Risk)
+
+Each player's turn has 2 simple phases:
+
+### Phase 1 — Tirar los Dados (`roll`)
+1. Roll **2d6** (`die1`, `die2`, `sum = die1 + die2`).
+2. **If `sum !== 7`:** Every owned hex with `number === sum` and NOT occupied by **El Ladrón** produces:
+   - `+1` resource (Village) or **`+2` resources** (Castillo 🏰) for its owner.
+3. **If `sum === 7` (`robber` sub-phase):**
+   - Active player MUST move **El Ladrón 🥷** to any other hex (`targetHex !== robberHex`).
+   - If an enemy owns `targetHex` and has ≥1 resource, active player **steals 1 random resource** from them!
+   - Then proceed to Phase 2 (`action`).
+
+### Phase 2 — Construir, Reclutar y Atacar (`action`)
+Active player can perform any combination of actions in any order before pressing **Terminar Turno**:
+
+1. **Reclutar Tropa (`recruit`)** — Cost: **`1 🌾 Trigo + 1 🪵 Madera`**
+   - Adds `+1` troop to any hex you own.
+2. **Construir Castillo (`upgrade`)** — Cost: **`2 🪵 Madera + 2 ⛏️ Hierro`**
+   - Upgrades any owned non-Castle hex to a **Castillo 🏰**:
+     - Produces **×2 resources** when its number rolls.
+     - Adds **`+1` to your highest defense die** in Risk battles (capped at `6`).
+     - Worth **`+1 PV` extra**.
+3. **Cambio Banco 3:1 (`trade`)**
+   - Spend `3` of any one resource → receive `1` of any other resource.
+4. **Mover / Conquistar Neutral (`move`)**
+   - From any owned hex with `troops >= 2` to an adjacent **friendly** OR **neutral** hex.
+   - Moves `amount` troops (`1 .. origin.troops - 1`; default moves `1` to friendly or `origin.troops - 1` into neutral, claiming it!).
+5. **Atacar Enemigo (`attack` — Risk Dice Battle!)**
+   - From any owned hex with `troops >= 2` to an adjacent **enemy** hex.
+   - **Volley resolution:**
+     - Attacker rolls `min(3, origin.troops - 1)` dice (sorted descending).
+     - Defender rolls `min(2, target.troops)` dice (sorted descending). If `target.hasCastle`, add `+1` to defender's highest die (max `6`).
+     - Compare pairs (`min(attDice.length, defDice.length)`):
+       - `attDie > defDie` → defender loses `1` troop.
+       - `defDie >= attDie` (defender wins ties!) → attacker loses `1` troop.
+     - If `target.troops` reaches `0` → **¡Conquistado!** Attacker claims `target` (keeps any existing Castle!) and moves `min(origin.troops - 1, Math.max(1, attDice.length))` troops into `target` (leaving ≥1 behind).
+   - Also expose `resolveFullBattle` helper (runs volleys until conquered or `origin.troops <= 1`) for the **"⚡ Batalla Rápida"** button!
+6. **Terminar Turno (`endTurn`)**
+   - Advances to next seat `(currentSeat + 1) % 4` and sets phase back to `'roll'`.
+
+---
+
+## 4. Pure Engine Contract (`src/engine/`)
+- `createInitialState(seed, players): GameState`
+- `getNeighbors(hexId): HexId[]`
+- `getPlayerVP(state, playerId): { total, hexes, castles, biggestArmy }`
+- `getBiggestArmyOwner(state): string | null`
+- `rollDice(state): { nextState, dice: [number, number], sum: number, produced: ProductionEvent[] }`
+- `moveRobber(state, targetHex): { nextState, stolenResource, victimId }`
+- `recruitTroop(state, hexId): GameState`
+- `upgradeCastle(state, hexId): GameState`
+- `bankTrade(state, give, receive): GameState`
+- `moveTroops(state, fromHex, toHex, amount): GameState`
+- `attackVolley(state, fromHex, toHex): { nextState, battle: BattleVolley }`
+- `endTurn(state): GameState`
+- `runBotTurn(state): { nextState, log: BotTurnEvent[] }`
